@@ -4,9 +4,18 @@ import { STOCK } from './seed.ts'
 import { store } from './store.ts'
 import { HttpError } from './http.ts'
 
-// Чтение уже работает. Параметры URL понадобятся только для бонуса Д1.
-export async function listLoans(_url: URL): Promise<Snapshot> {
-  return { stock: STOCK, loans: await store.list() }
+export async function listLoans(url: URL): Promise<Snapshot> {
+  const statuses = url.searchParams.getAll('status')
+  const [status] = statuses
+  if (statuses.length > 1 || (status !== undefined && status !== 'all' && status !== 'active' && status !== 'returned')) {
+    throw new HttpError(400, 'INVALID_FILTER', 'Укажите один статус: active, returned или all.')
+  }
+
+  const loans = await store.list()
+  return {
+    stock: STOCK,
+    loans: status === 'active' || status === 'returned' ? loans.filter(loan => loan.status === status) : loans,
+  }
 }
 
 export async function createLoan(body: unknown): Promise<Loan> {
