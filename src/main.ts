@@ -1,6 +1,6 @@
 import './style.css'
-import type { Snapshot } from '../shared/loan.ts'
-import { getSnapshot } from './api.ts'
+import { countIssued, type Snapshot } from '../shared/loan.ts'
+import { getSnapshot, issue, takeBack } from './api.ts'
 import { renderLedger } from './ledger.ts'
 
 document.querySelector<HTMLDivElement>('#app')!.innerHTML = `
@@ -46,10 +46,10 @@ function render() {
   fields.disabled = busy || snapshot === null
   reload.disabled = busy
   document.querySelector('#stock')!.textContent = snapshot ? String(snapshot.stock) : '—'
-  renderLedger(ledger, snapshot?.loans ?? [], busy, id => { if (!busy) void submitReturn(id) })
-  // А3: два показателя ещё не связаны с журналом. Правило расчёта — в условии.
-  document.querySelector('#issued')!.textContent = '—'
-  document.querySelector('#available')!.textContent = '—'
+  renderLedger(ledger, snapshot?.loans ?? [], busy, id => { void submitReturn(id) })
+  const issued = countIssued(snapshot?.loans ?? [])
+  document.querySelector('#issued')!.textContent = snapshot ? String(issued) : '—'
+  document.querySelector('#available')!.textContent = snapshot ? String(snapshot.stock - issued) : '—'
 }
 function setBusy(value: boolean) { busy = value; render() }
 
@@ -70,16 +70,42 @@ async function load() {
 
 form.addEventListener('submit', event => {
   event.preventDefault()
-  if (!busy && snapshot) void submitIssue()
+  void submitIssue()
 })
 reload.addEventListener('click', () => { void load() })
 
-// А3–А4: обработчики выдачи и возврата пока не подключены к API.
 async function submitIssue() {
-  show('Выдача ещё не подключена. Условия работы описаны в задании.', true)
+  const current = snapshot
+  if (busy || !current) return
+
+  const borrower = (form.elements.namedItem('borrower') as HTMLInputElement).value
+  const quantity = (form.elements.namedItem('quantity') as HTMLInputElement).valueAsNumber
+  setBusy(true)
+  show('Сохраняем выдачу…')
+  try {
+    const loan = await issue({ borrower, quantity })
+    snapshot = { ...current, loans: [...current.loans, loan] }
+    form.reset()
+    note.textContent = ''
+    show('Выдача сохранена.')
+  } catch (error) {
+    show(error instanceof Error ? error.message : 'Не удалось сохранить выдачу.', true)
+  } finally { setBusy(false) }
 }
-async function submitReturn(_id: string) {
-  show('Возврат ещё не подключён. Условия работы описаны в задании.', true)
+
+async function submitReturn(id: string) {
+  const current = snapshot
+  if (busy || !current) return
+
+  setBusy(true)
+  show('Сохраняем возврат…')
+  try {
+    const loan = await takeBack(id)
+    snapshot = { ...current, loans: current.loans.map(row => row.id === loan.id ? loan : row) }
+    show('Возврат принят.')
+  } catch (error) {
+    show(error instanceof Error ? error.message : 'Не удалось принять возврат.', true)
+  } finally { setBusy(false) }
 }
 void load()
 
